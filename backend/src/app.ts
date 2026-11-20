@@ -10,8 +10,14 @@ import { registerDiscoveryRoutes } from './routes/discovery';
 import { registerMemberRoutes } from './routes/members';
 import { registerBusinessRoutes } from './routes/business';
 import { registerAdminRoutes } from './routes/admin';
+import { registerNotificationRoutes } from './routes/notifications';
 
-export function createApp(pool: Pool, auth: Auth, database: Database = createDatabase(pool)) {
+export function createApp(
+  pool: Pool,
+  auth: Auth,
+  database: Database = createDatabase(pool),
+  pushPublicKey: string | null = null,
+) {
   const app = express();
   const users = userRepository(database);
   const access = createAccessMiddleware(auth, users);
@@ -28,6 +34,7 @@ export function createApp(pool: Pool, auth: Auth, database: Database = createDat
   registerMemberRoutes(app, dependencies);
   registerBusinessRoutes(app, dependencies);
   registerAdminRoutes(app, dependencies);
+  registerNotificationRoutes(app, dependencies, pushPublicKey);
 
   app.use('/api', (_request, response) => {
     response.status(404).json({ error: 'API route not found.' });

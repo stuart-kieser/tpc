@@ -13,6 +13,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    networks:
+      - app
   backend:
     build:
       context: ../../backend
@@ -26,6 +28,9 @@ services:
       DATABASE_URL: postgresql://tpc:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/tpc
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?Set SEED_ADMIN_PASSWORD in .env}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
     depends_on:
       db:
         condition: service_healthy
@@ -40,15 +45,34 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+    networks:
+      - app
+      - push_egress
   frontend:
     build:
       context: ../../frontend
       dockerfile: Dockerfile
+      additional_contexts:
+        proxy_config: ${PROXY_REPO_PATH:?Set PROXY_REPO_PATH to the absolute path of the proxy checkout}/nginx/apps/tpc
     restart: unless-stopped
-    ports:
-      - 127.0.0.1:3000:8080
+    expose:
+      - "8080"
     depends_on:
       backend:
         condition: service_healthy
+    networks:
+      app:
+      proxy:
+        aliases:
+          - tpc-frontend
+
+networks:
+  app:
+    internal: true
+  push_egress:
+  proxy:
+    external: true
+    name: proxy-network
+
 volumes:
   postgres_data:

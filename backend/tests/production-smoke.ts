@@ -2,6 +2,7 @@ import { chromium } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { generateVAPIDKeys } from 'web-push';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { connectDatabase } from '../src/db';
@@ -14,6 +15,7 @@ if (!smokeDatabaseUrl)
 process.env.TEST_DATABASE_URL = smokeDatabaseUrl;
 const db = await connectDatabase(true);
 const base = 'http://localhost:3002';
+const vapid = generateVAPIDKeys();
 const child = spawn(process.execPath, [path.join(backendRoot, 'dist/index.js')], {
   env: {
     ...process.env,
@@ -23,6 +25,9 @@ const child = spawn(process.execPath, [path.join(backendRoot, 'dist/index.js')],
     DATABASE_URL: smokeDatabaseUrl,
     BETTER_AUTH_SECRET: randomBytes(32).toString('base64'),
     SEED_ADMIN_PASSWORD: 'SmokeTestAdmin2026!',
+    VAPID_SUBJECT: 'mailto:notifications@example.com',
+    VAPID_PUBLIC_KEY: vapid.publicKey,
+    VAPID_PRIVATE_KEY: vapid.privateKey,
   },
   stdio: ['ignore', 'pipe', 'pipe'],
   windowsHide: true,
@@ -98,6 +103,81 @@ try {
   await page.getByLabel('Password', { exact: true }).fill('SmokeTestAdmin2026!');
   await page.getByRole('button', { name: 'Log in', exact: true }).click();
   await page.getByRole('heading', { name: 'Keep the good things going.' }).waitFor();
+  await context.grantPermissions(['notifications'], { origin: base });
+  // Exercise browser controls without subscribing the smoke test to a live push provider.
+  const subscription = {
+    endpoint: 'https://fcm.googleapis.com/fcm/send/smoke-test',
+    keys: { p256dh: generateVAPIDKeys().publicKey, auth: randomBytes(16).toString('base64url') },
+  };
+  await context.addInitScript({
+    content: `(() => {
+      const subscription = ${JSON.stringify(subscription)};
+      let enabled = false;
+      PushManager.prototype.getSubscription = async () => enabled ? {
+        ...subscription,
+        toJSON: () => subscription,
+        unsubscribe: async () => {
+          enabled = false;
+          return true;
+        },
+      } : null;
+      PushManager.prototype.subscribe = async () => {
+        enabled = true;
+        return PushManager.prototype.getSubscription();
+      };
+    })();`,
+  });
+  await page.goto(base + '/my?tab=profile');
+  await page.getByRole('button', { name: 'Enable notifications' }).click();
+  const enabled = page.getByText('Notifications are enabled on this device.');
+  await enabled
+    .or(page.getByRole('alert'))
+    .first()
+    .waitFor({ timeout: 10000 })
+    .catch(async () => {
+      const controls = page.getByRole('heading', { name: 'Gathering notifications' }).locator('..');
+      throw new Error(await controls.innerText());
+    });
+  if (!(await enabled.isVisible())) {
+    const errors = await page.getByRole('alert').allTextContents();
+    throw new Error(errors.join(' '));
+  }
+  assert.equal((await db.pool.query('SELECT id FROM push_subscriptions')).rowCount, 1);
+  const worker = context.serviceWorkers()[0];
+  const push = await worker.evaluate(`(async () => {
+    async function dispatch(type, properties) {
+      let work;
+      const event = Object.assign(new Event(type), properties, {
+        waitUntil: (promise) => {
+          work = promise;
+        },
+      });
+      self.dispatchEvent(event);
+      await work;
+    }
+    const tag = 'smoke-test-push'.padEnd(32, '0');
+    const path = '/events/smoke-test';
+    const payload = { title: 'Gathering reminder', body: 'Your gathering starts soon.', tag, path };
+    await dispatch('push', { data: { json: () => payload } });
+    const first = await self.registration.getNotifications({ tag });
+    if (first.length !== 1) throw new Error('Expected a reminder notification.');
+    let target = '';
+    self.clients.openWindow = async (url) => {
+      target = url;
+    };
+    await dispatch('notificationclick', { notification: first[0] });
+    await dispatch('push', { data: { json: () => payload } });
+    const repeated = await self.registration.getNotifications({ tag });
+    return { title: first[0].title, target, repeats: repeated.length };
+  })()`);
+  assert.deepEqual(push, {
+    title: 'Gathering reminder',
+    target: base + '/events/smoke-test',
+    repeats: 0,
+  });
+  await page.getByRole('button', { name: 'Disable notifications' }).click();
+  await page.getByText('Notifications are off on this device.').waitFor();
+  assert.equal((await db.pool.query('SELECT id FROM push_subscriptions')).rowCount, 0);
   // Verify narrow phones in the actual production CSS as well.
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto(base);
@@ -119,7 +199,7 @@ try {
   await page.getByRole('heading', { name: 'A little pause.' }).waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    'Production smoke passed: built server, sign-in/admin, CSP, 320px layout, PWA manifest/icons, service worker and offline fallback.',
+    'Production smoke passed: built server, sign-in/admin, CSP, 320px layout, PWA manifest/icons, notification controls and worker, and offline fallback.',
   );
 } finally {
   await browser?.close();

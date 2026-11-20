@@ -14,6 +14,11 @@ export function Privacy() {
         We use an essential session cookie to keep you signed in. This release does not use
         advertising or analytics cookies.
       </p>
+      <h2>Gathering notifications</h2>
+      <p>
+        If you turn on notifications, TPC stores the device subscription used to send RSVP reminders
+        and cancellation alerts. You can remove the subscription for this device from My profile.
+      </p>
       <h2>Community guidelines</h2>
       <p>
         Be kind, respect personal boundaries and welcome people from different backgrounds.

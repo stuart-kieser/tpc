@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 async function login(page: Page, identifier: string, password: string, next = '/my') {
   await page.goto('/login?next=' + encodeURIComponent(next));
   await page.getByLabel('Email or username').fill(identifier);
@@ -125,6 +126,98 @@ test('business signup → venue approval → draft → publication → check-in'
   await host.screenshot({ path: 'test-results/business-desktop.png', fullPage: true });
   await Promise.all([hostContext.close(), adminContext.close(), memberContext.close()]);
 });
+test('one-off gathering is moderated, shareable and bookable', async ({ browser, page }) => {
+  const origin = 'http://localhost:3001';
+  await page.setExtraHTTPHeaders({ 'X-Forwarded-For': '198.51.100.41' });
+  const hostContext = await browser.newContext({
+    extraHTTPHeaders: { 'X-Forwarded-For': '198.51.100.42' },
+  });
+  const adminContext = await browser.newContext({
+    extraHTTPHeaders: { 'X-Forwarded-For': '198.51.100.43' },
+  });
+  try {
+    const host = await hostContext.newPage();
+    const admin = await adminContext.newPage();
+    const username = 'courtyard_' + Date.now();
+    const title = 'Stories in the courtyard ' + Date.now();
+    const directions = 'https://example.com/courtyard';
+    expect(
+      (
+        await host.request.post('/api/auth/sign-up/email', {
+          headers: { Origin: origin },
+          data: {
+            username,
+            name: 'Courtyard Host',
+            email: `${username}@example.com`,
+            password: 'HostTest2026!',
+          },
+        })
+      ).ok(),
+    ).toBe(true);
+    await host.goto('/business/apply');
+    await host.getByRole('button', { name: 'Continue as a host' }).click();
+    await host.getByRole('button', { name: 'Create a gathering', exact: true }).first().click();
+    await expect(host.getByLabel('At which place?')).toHaveValue('one-off');
+    await host.getByLabel('Gathering title').fill(title);
+    await host.getByLabel('Place name').fill('Library Courtyard');
+    await host.getByLabel('Street address').fill('5 Reading Street');
+    await host.getByLabel('Location city').selectOption('Durban');
+    await host.getByLabel('Directions link').fill(directions);
+    await host
+      .getByLabel('Date and start time')
+      .fill(new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10) + 'T14:00');
+    await host
+      .getByRole('textbox', { name: /the plan/ })
+      .fill('Join us in the courtyard to share favourite stories from the local library.');
+    await host.getByRole('button', { name: 'Save draft' }).click();
+    await host.getByRole('button', { name: 'Edit / submit' }).click();
+    await expect(host.getByLabel('Place name')).toHaveValue('Library Courtyard');
+    await host.getByRole('button', { name: 'Submit for review' }).click();
+    await expect(host.getByText('Awaiting review', { exact: true })).toBeVisible();
+
+    await login(admin, 'admin', '123', '/admin');
+    await admin
+      .locator('.review-card')
+      .filter({ hasText: title })
+      .getByRole('button', { name: 'Review gathering' })
+      .click();
+    const review = admin.getByRole('dialog');
+    await expect(review.getByText('One-off location')).toBeVisible();
+    await expect(review.getByRole('link', { name: 'Check directions' })).toHaveAttribute(
+      'href',
+      directions,
+    );
+    await review.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(review).not.toBeVisible();
+
+    await page.goto('/discover?q=' + encodeURIComponent(title));
+    await page.getByRole('link', { name: title, exact: true }).click();
+    const publicUrl = page.url();
+    await expect(page.getByRole('link', { name: 'Get directions' })).toHaveAttribute(
+      'href',
+      directions,
+    );
+    const share = new URL(
+      (await page.getByRole('link', { name: 'Share on WhatsApp' }).getAttribute('href'))!,
+    );
+    expect(share.origin).toBe('https://wa.me');
+    expect(share.searchParams.get('text')).toBe(`${title}\n${publicUrl}`);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    await expect(page.getByText('Gathering link copied.')).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(publicUrl);
+
+    await login(page, 'member', 'MemberDemo2026!', new URL(publicUrl).pathname);
+    await page.getByRole('button', { name: 'Count me in' }).click();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Add to calendar' }).click();
+    const calendar = await readFile((await (await download).path())!, 'utf8');
+    expect(calendar).toContain('LOCATION:Library Courtyard\\, 5 Reading Street');
+  } finally {
+    await Promise.all([hostContext.close(), adminContext.close()]);
+  }
+});
+
 test('mobile layout, menu, account validation and portal permission', async ({ page }) => {
   await page.setExtraHTTPHeaders({ 'X-Forwarded-For': '198.51.100.31' });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -153,7 +246,9 @@ test('mobile layout, menu, account validation and portal permission', async ({ p
   await page.goto('/my?tab=profile');
   await page.getByLabel('Your name').fill('Alex Morgan');
   await page.getByRole('button', { name: 'Save my profile' }).click();
-  await expect(page.getByRole('status')).toContainText('Your profile feels a little more you.');
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Your profile feels a little more you.' }),
+  ).toBeVisible();
 });
 test('auth throttles repeated attempts and ignores a forged internal IP header', async ({
   request,

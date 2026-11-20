@@ -85,6 +85,12 @@ export function userRepository(db: Database) {
         )[0];
       });
     },
+    async becomeHost(userId: string) {
+      await db
+        .update(user)
+        .set({ role: 'business', updatedAt: new Date() })
+        .where(and(eq(user.id, userId), eq(user.role, 'member')));
+    },
     async setDisabled(actorId: string, userId: string, disabled: boolean) {
       return db.transaction(async (tx) => {
         const changed = await tx

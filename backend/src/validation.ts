@@ -23,8 +23,7 @@ export const venueSchema = z.object({
   category: z.string().trim().min(2).max(50),
   website: z.union([z.literal(''), z.url().refine((v) => /^https?:\/\//.test(v))]).default(''),
 });
-export const eventSchema = z.object({
-  venue_id: z.string().min(1),
+const eventDetails = z.object({
   title: z.string().trim().min(5).max(120),
   description: z.string().trim().min(30).max(5000),
   category: z.enum(categories),
@@ -36,3 +35,15 @@ export const eventSchema = z.object({
   image: z.enum(['coffee', 'books', 'clay', 'dinner', 'garden', 'music']).default('coffee'),
   status: z.enum(['draft', 'pending']).default('draft'),
 });
+const locationSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  address: z.string().trim().min(5).max(200),
+  city: z.enum(cities),
+  directions_url: z.union([z.literal(''), z.url({ protocol: /^https?$/ }).max(2000)]).default(''),
+});
+export const eventSchema = eventDetails.and(
+  z.union([
+    z.object({ venue_id: z.string().min(1), location: z.null().optional() }),
+    z.object({ venue_id: z.null().optional(), location: locationSchema }),
+  ]),
+);

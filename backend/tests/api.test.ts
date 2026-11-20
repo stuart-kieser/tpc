@@ -7,7 +7,9 @@ import { createApp } from '../src/app';
 import { migrate } from '../src/database/migrate';
 import { createDatabase } from '../src/database/client';
 import { seed } from '../src/seed';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { generateRequestDetails, generateVAPIDKeys } from 'web-push';
+import { deliverPendingNotifications } from '../src/services/push-delivery';
 
 let db: Awaited<ReturnType<typeof connectDatabase>>, app: Express;
 const origin = 'http://localhost:3000';
@@ -46,7 +48,7 @@ beforeAll(async () => {
   await migrate(db.pool);
   const auth = createAuth(createDatabase(db.pool), origin);
   await seed(db.pool);
-  app = createApp(db.pool, auth);
+  app = createApp(db.pool, auth, createDatabase(db.pool), generateVAPIDKeys().publicKey);
   admin = request.agent(app);
   host = request.agent(app);
   member = request.agent(app);
@@ -308,5 +310,162 @@ describe('Business to admin publication lifecycle', () => {
         })
       ).status,
     ).toBe(403);
+  });
+  it('reviews and publishes one-off gatherings without registering a venue', async () => {
+    const organizer = await signup('one_off_host');
+    expect((await organizer.post('/api/business/host').send({})).status).toBe(200);
+    const details = {
+      title: 'Books in the courtyard',
+      description: 'Bring a favourite book and join a welcoming conversation in the courtyard.',
+      category: 'Books',
+      starts_at: new Date(Date.now() + 30 * 86400000).toISOString(),
+      duration: 90,
+      capacity: 12,
+      status: 'pending',
+      location: {
+        name: 'Garden Courtyard',
+        address: '5 Reading Street',
+        city: 'Durban',
+        directions_url: 'https://example.com/courtyard',
+      },
+    };
+    expect(
+      (await organizer.post('/api/business/events').send({ ...details, venue_id: 'dough' })).status,
+    ).toBe(400);
+    const proposed = await organizer.post('/api/business/events').send(details);
+    expect(proposed.status).toBe(201);
+    const id = proposed.body.id;
+    expect((await organizer.get('/api/business')).body.venues).toEqual([]);
+    expect((await request(app).get(`/api/events/${id}`)).status).toBe(404);
+    expect((await host.post(`/api/business/events/${id}/cancel`).send({})).status).toBe(403);
+    expect(
+      (await admin.get('/api/admin')).body.events.find((e: { id: string }) => e.id === id),
+    ).toMatchObject({
+      address: '5 Reading Street',
+      directions_url: details.location.directions_url,
+    });
+    expect((await admin.patch(`/api/admin/events/${id}`).send({ status: 'approved' })).status).toBe(
+      200,
+    );
+    const discovery = await request(app)
+      .get('/api/events')
+      .query({ q: 'Garden Courtyard', city: 'Durban' });
+    expect(discovery.body).toEqual([
+      expect.objectContaining({ id, venue_name: 'Garden Courtyard' }),
+    ]);
+    const booking = await member.post(`/api/events/${id}/rsvp`).send({});
+    expect(booking.status).toBe(201);
+    expect((await member.post(`/api/saved/${id}`).send({})).status).toBe(200);
+    expect((await member.get('/api/saved')).body).toContainEqual(expect.objectContaining({ id }));
+    expect((await member.get('/api/bookings')).body).toContainEqual(
+      expect.objectContaining({ id, address: '5 Reading Street' }),
+    );
+    expect((await organizer.get(`/api/business/events/${id}/attendees`)).body).toHaveLength(1);
+    expect(
+      (
+        await organizer
+          .patch(`/api/business/attendees/${booking.body.id}`)
+          .send({ checked_in: true })
+      ).status,
+    ).toBe(200);
+    expect((await organizer.post(`/api/business/events/${id}/cancel`).send({})).status).toBe(200);
+    expect((await request(app).get(`/api/events/${id}`)).body.status).toBe('cancelled');
+  });
+
+  it('sends and retries push alerts per subscribed device while honoring current RSVPs', async () => {
+    const attendee = await signup('push_attendee');
+    const endpoint = (name: string) => `https://fcm.googleapis.com/fcm/send/${name}`;
+    const registration = (name: string) => ({
+      endpoint: endpoint(name),
+      keys: { p256dh: generateVAPIDKeys().publicKey, auth: randomBytes(16).toString('base64url') },
+    });
+    expect((await request(app).get('/api/notifications')).status).toBe(401);
+    expect((await attendee.get('/api/notifications')).body.publicKey).toEqual(expect.any(String));
+    expect(
+      (
+        await attendee.put('/api/notifications/subscription').send({
+          ...registration('bad'),
+          endpoint: 'https://localhost/private',
+        })
+      ).status,
+    ).toBe(400);
+    for (const name of ['device-a', 'device-b', 'disabled', 'expired']) {
+      expect(
+        (await attendee.put('/api/notifications/subscription').send(registration(name))).status,
+      ).toBe(200);
+    }
+    expect(
+      (await member.put('/api/notifications/subscription').send(registration('device-a'))).status,
+    ).toBe(409);
+    const confirm = async () => {
+      const id = await event();
+      await db.pool.query("UPDATE events SET starts_at=now()+interval '90 minutes' WHERE id=$1", [
+        id,
+      ]);
+      const booking = await attendee.post(`/api/events/${id}/rsvp`).send({});
+      expect(booking.status).toBe(201);
+      return { id, booking: booking.body.id };
+    };
+    const reminder = await confirm();
+    const cancelledRsvp = await confirm();
+    await attendee.delete(`/api/bookings/${cancelledRsvp.booking}`).send({});
+    await attendee
+      .delete('/api/notifications/subscription')
+      .send({ endpoint: endpoint('disabled') });
+    const calls: { endpoint: string; title: string; path: string; tag: string; topic: string }[] =
+      [];
+    const vapidDetails = { subject: 'mailto:notifications@example.com', ...generateVAPIDKeys() };
+    await deliverPendingNotifications(db.pool, async (device, payload, options) => {
+      const outbound = generateRequestDetails(device, payload, { ...options, vapidDetails });
+      expect(outbound.headers).toMatchObject({
+        'Content-Encoding': 'aes128gcm',
+        Topic: options.topic,
+      });
+      calls.push({ endpoint: device.endpoint, topic: options.topic, ...JSON.parse(payload) });
+      if (device.endpoint === endpoint('expired')) throw { statusCode: 410 };
+      if (device.endpoint === endpoint('device-b')) throw { statusCode: 503 };
+    });
+    expect(calls.map((c) => c.endpoint).sort()).toEqual(
+      ['device-a', 'device-b', 'expired'].map(endpoint),
+    );
+    const retry = calls.find((c) => c.endpoint === endpoint('device-b'))!;
+    await db.pool.query(
+      "UPDATE push_deliveries SET next_attempt_at=now()-interval '1 second' WHERE attempts>0",
+    );
+    calls.length = 0;
+    const send = async (
+      device: { endpoint: string },
+      payload: string,
+      options: { topic: string },
+    ) => {
+      calls.push({ endpoint: device.endpoint, topic: options.topic, ...JSON.parse(payload) });
+    };
+    await deliverPendingNotifications(db.pool, send);
+    await deliverPendingNotifications(db.pool, send);
+    expect(calls).toEqual([retry]);
+    expect(
+      (await attendee.post('/api/notifications/status').send({ endpoint: endpoint('expired') }))
+        .body,
+    ).toEqual({ enabled: false });
+    calls.length = 0;
+    const cancellation = await confirm();
+    expect(
+      (await admin.patch(`/api/admin/events/${cancellation.id}`).send({ status: 'cancelled' }))
+        .status,
+    ).toBe(200);
+    expect((await host.post(`/api/business/events/${reminder.id}/cancel`).send({})).status).toBe(
+      200,
+    );
+    await deliverPendingNotifications(db.pool, send);
+    await deliverPendingNotifications(db.pool, send);
+    expect(calls).toHaveLength(4);
+    for (const id of [reminder.id, cancellation.id]) {
+      const alerts = calls.filter((c) => c.path === `/events/${id}`);
+      expect(alerts).toHaveLength(2);
+      expect(alerts.every((c) => c.title === 'Gathering cancelled')).toBe(true);
+    }
+    const replacement = calls.find((c) => c.path === retry.path && c.endpoint === retry.endpoint);
+    expect(replacement?.topic).toBe(retry.topic);
+    expect(replacement?.tag).not.toBe(retry.tag);
   });
 });

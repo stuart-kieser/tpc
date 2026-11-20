@@ -2,9 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { ArrowUpRight, ArrowLeft } from 'lucide-react';
 import { api } from '../../api/client';
 import { useApp } from '../../context/AppContext';
-import { categories } from '../../constants';
+import { categories, cities } from '../../constants';
 import { type Event, type Venue } from '../../types';
 import { ErrorBox } from '../../components/Feedback';
+
+const oneOffLocation = 'one-off';
 
 export function EventForm({
   venues,
@@ -19,9 +21,15 @@ export function EventForm({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [venueId, setVenueId] = useState(event?.venue_id || venues[0]?.id);
+  const [venueId, setVenueId] = useState(
+    event ? (event.venue_id ?? oneOffLocation) : (venues[0]?.id ?? oneOffLocation),
+  );
+  const [location, setLocation] = useState(
+    event?.location ?? { name: '', address: '', city: cities[0], directions_url: '' },
+  );
   const { notify } = useApp();
-  const approved = venues.find((v) => v.id === venueId)?.status === 'approved';
+  const oneOff = venueId === oneOffLocation;
+  const canSubmit = oneOff || venues.find((v) => v.id === venueId)?.status === 'approved';
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -35,6 +43,8 @@ export function EventForm({
         event ? 'PATCH' : 'POST',
         {
           ...data,
+          venue_id: oneOff ? null : venueId,
+          location: oneOff ? location : null,
           starts_at: new Date(String(data.starts_at) + '+02:00').toISOString(),
           capacity: Number(data.capacity),
           duration: Number(data.duration),
@@ -82,14 +92,59 @@ export function EventForm({
       <div className="form-grid">
         <label>
           At which place?
-          <select name="venue_id" value={venueId} onChange={(e) => setVenueId(e.target.value)}>
+          <select value={venueId} onChange={(e) => setVenueId(e.target.value)}>
             {venues.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.name} ({v.status})
               </option>
             ))}
+            <option value={oneOffLocation}>One-off location</option>
           </select>
         </label>
+        {oneOff && (
+          <>
+            <label>
+              Place name
+              <input
+                required
+                minLength={2}
+                maxLength={100}
+                value={location.name}
+                onChange={(e) => setLocation({ ...location, name: e.target.value })}
+              />
+            </label>
+            <label>
+              Street address
+              <input
+                required
+                minLength={5}
+                maxLength={200}
+                value={location.address}
+                onChange={(e) => setLocation({ ...location, address: e.target.value })}
+              />
+            </label>
+            <label>
+              Location city
+              <select
+                value={location.city}
+                onChange={(e) => setLocation({ ...location, city: e.target.value })}
+              >
+                {cities.map((city) => (
+                  <option key={city}>{city}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Directions link (optional)
+              <input
+                type="url"
+                maxLength={2000}
+                value={location.directions_url}
+                onChange={(e) => setLocation({ ...location, directions_url: e.target.value })}
+              />
+            </label>
+          </>
+        )}
         <label>
           Category
           <select name="category" defaultValue={event?.category || categories[0]}>
@@ -156,13 +211,13 @@ export function EventForm({
         <button
           type="submit"
           value="pending"
-          disabled={busy || !approved}
+          disabled={busy || !canSubmit}
           className="button blue-button"
         >
           Submit for review <ArrowUpRight size={17} />
         </button>
       </div>
-      {!approved && (
+      {!canSubmit && (
         <p className="fine-print">
           Your venue needs approval before you can submit this event. You can save a draft now.
         </p>

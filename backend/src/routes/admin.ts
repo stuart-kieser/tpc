@@ -60,23 +60,30 @@ export function registerAdminRoutes(
         if (kind === 'events' && input.status === 'approved') {
           const event = (
             await client.query(
-              'SELECT e.*,v.status venue_status FROM events e JOIN venues v ON v.id=e.venue_id WHERE e.id=$1',
+              'SELECT e.*,v.status venue_status FROM events e LEFT JOIN venues v ON v.id=e.venue_id WHERE e.id=$1 FOR UPDATE OF e',
               [target],
             )
           ).rows[0];
           if (
             !event ||
-            event.venue_status !== 'approved' ||
+            (event.venue_id !== null && event.venue_status !== 'approved') ||
             new Date(event.starts_at) <= new Date() ||
             event.status === 'cancelled'
           )
-            fail(409, 'Approve the venue and use a future, active event before publishing.');
+            fail(
+              409,
+              'Use a future, active gathering and approve any linked venue before publishing.',
+            );
         }
         // Table name comes only from the closed enum above.
-        result = await client.query(
-          `UPDATE ${kind} SET status=$1,review_note=$2 WHERE id=$3 RETURNING id`,
-          [input.status, input.note, target],
-        );
+        const update =
+          kind === 'events'
+            ? `UPDATE events SET status=$1,review_note=$2,
+               cancelled_at=CASE WHEN $1='cancelled' AND status='approved' THEN clock_timestamp()
+                                 WHEN $1='cancelled' THEN cancelled_at ELSE NULL END
+               WHERE id=$3 RETURNING id`
+            : 'UPDATE venues SET status=$1,review_note=$2 WHERE id=$3 RETURNING id';
+        result = await client.query(update, [input.status, input.note, target]);
         action = `${input.status} ${kind}`;
         note = input.note;
       }

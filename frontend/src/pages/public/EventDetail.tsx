@@ -11,6 +11,8 @@ import {
   Check,
   ChevronRight,
   Download,
+  Copy,
+  Share2,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useApp } from '../../context/AppContext';
@@ -26,9 +28,11 @@ export function EventDetail() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [booked, setBooked] = useState(false);
+  const [manualCopy, setManualCopy] = useState(false);
   const saved = savedIds.includes(id || '');
   useEffect(() => {
     setBooked(false);
+    setManualCopy(false);
     if (user)
       void api<Event[]>('/bookings')
         .then((events) => setBooked(events.some((e) => e.id === id)))
@@ -61,6 +65,7 @@ export function EventDetail() {
     );
   const remaining = Math.max(0, event.capacity - event.attendees);
   const active = event.status === 'approved' && new Date(event.starts_at) > new Date();
+  const publicUrl = new URL(`/events/${encodeURIComponent(event.id)}`, window.location.origin).href;
   function calendar() {
     const start = new Date(event!.starts_at);
     const end = new Date(start.getTime() + event!.duration * 60000);
@@ -108,19 +113,58 @@ export function EventDetail() {
           </div>
           <h2>Meet your third place.</h2>
           <h3>{event.venue_name}</h3>
-          <p>{event.venue_description}</p>
+          {event.venue_description && <p>{event.venue_description}</p>}
           <p className="venue-line">
             <MapPin size={17} />
             {event.address}, {event.city}
           </p>
           <a
             className="arrow-link"
-            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.address + ' ' + event.city)}`}
+            href={
+              event.directions_url ||
+              `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.address + ' ' + event.city)}`
+            }
             target="_blank"
             rel="noreferrer"
           >
             Get directions <ArrowUpRight size={16} />
           </a>
+          {event.status === 'approved' && (
+            <div className="form-actions">
+              <a
+                className="button ghost"
+                href={`https://wa.me/?text=${encodeURIComponent(`${event.title}\n${publicUrl}`)}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <Share2 size={16} /> Share on WhatsApp
+              </a>
+              <button
+                className="button ghost"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(publicUrl);
+                    setManualCopy(false);
+                    notify('Gathering link copied.');
+                  } catch {
+                    setManualCopy(true);
+                  }
+                }}
+              >
+                <Copy size={16} /> Copy link
+              </button>
+              {manualCopy && (
+                <label>
+                  Gathering link
+                  <input
+                    readOnly
+                    value={publicUrl}
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                </label>
+              )}
+            </div>
+          )}
         </article>
         <aside className="booking-panel">
           <p className="eyebrow">A PLACE WITH YOUR NAME ON IT</p>

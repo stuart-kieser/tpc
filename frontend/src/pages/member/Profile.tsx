@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Check, Building2 } from 'lucide-react';
 import { InstallCard } from './InstallCard';
+import { NotificationCard } from './NotificationCard';
 import { api } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import { categories, cities } from '../../constants';
@@ -77,6 +78,7 @@ export function Profile() {
       </form>
       <div>
         <InstallCard />
+        <NotificationCard key={user!.id} />
         <form
           className="panel"
           onSubmit={async (e) => {

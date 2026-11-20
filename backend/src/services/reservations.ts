@@ -4,7 +4,7 @@ import { fail } from '../http/errors';
 import type { bookings, events } from '../database/schema';
 
 type Booking = typeof bookings.$inferSelect;
-type AvailableEvent = typeof events.$inferSelect & { venue_status: string };
+type AvailableEvent = typeof events.$inferSelect & { venue_status: string | null };
 
 export async function reserveEventSeat(pool: Pool, eventId: string, userId: string) {
   const transaction = await pool.connect();
@@ -17,7 +17,7 @@ export async function reserveEventSeat(pool: Pool, eventId: string, userId: stri
       `
       SELECT e.*, v.status AS venue_status
       FROM events e
-      JOIN venues v ON v.id = e.venue_id
+      LEFT JOIN venues v ON v.id = e.venue_id
       WHERE e.id = $1
       FOR UPDATE OF e
     `,
@@ -28,7 +28,7 @@ export async function reserveEventSeat(pool: Pool, eventId: string, userId: stri
     if (
       !event ||
       event.status !== 'approved' ||
-      event.venue_status !== 'approved' ||
+      (event.venue_id !== null && event.venue_status !== 'approved') ||
       event.starts_at <= new Date()
     ) {
       fail(409, 'This gathering is no longer accepting RSVPs.');

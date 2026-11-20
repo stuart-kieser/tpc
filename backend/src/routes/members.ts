@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import { z } from 'zod';
 import { fail } from '../http/errors';
-import { eventSelectSql } from '../database/event-query';
+import { approvedLocationSql, eventLocationSql, eventSelectSql } from '../database/event-query';
 import type { RouteDependencies } from './dependencies';
 import { categories, cities } from '../validation';
 import { reserveEventSeat } from '../services/reservations';
@@ -28,7 +28,7 @@ export function registerMemberRoutes(
     res.json(
       (
         await pool.query(
-          `SELECT b.id booking_id,b.status booking_status,b.checked_in,e.id,e.title,e.starts_at,e.status,e.image,v.name venue_name,v.city,v.address FROM bookings b JOIN events e ON e.id=b.event_id JOIN venues v ON v.id=e.venue_id WHERE b.user_id=$1 AND b.status='confirmed' ORDER BY e.starts_at`,
+          `SELECT b.id booking_id,b.status booking_status,b.checked_in,e.id,e.title,e.starts_at,e.status,e.image,${eventLocationSql} FROM bookings b JOIN events e ON e.id=b.event_id LEFT JOIN venues v ON v.id=e.venue_id WHERE b.user_id=$1 AND b.status='confirmed' ORDER BY e.starts_at`,
           [req.currentUser!.id],
         )
       ).rows,
@@ -54,7 +54,7 @@ export function registerMemberRoutes(
     res.json(
       (
         await pool.query(
-          `${eventSelectSql} JOIN saved_events s ON s.event_id=e.id WHERE s.user_id=$1 AND e.status='approved' AND v.status='approved' AND e.starts_at>now() ORDER BY e.starts_at`,
+          `${eventSelectSql} JOIN saved_events s ON s.event_id=e.id WHERE s.user_id=$1 AND e.status='approved' AND ${approvedLocationSql} AND e.starts_at>now() ORDER BY e.starts_at`,
           [req.currentUser!.id],
         )
       ).rows,
@@ -62,7 +62,7 @@ export function registerMemberRoutes(
   });
   app.post('/api/saved/:id', requireUser, async (req, res) => {
     const event = await pool.query(
-      "SELECT e.id FROM events e JOIN venues v ON v.id=e.venue_id WHERE e.id=$1 AND e.status='approved' AND v.status='approved'",
+      `SELECT e.id FROM events e LEFT JOIN venues v ON v.id=e.venue_id WHERE e.id=$1 AND e.status='approved' AND ${approvedLocationSql}`,
       [req.params.id],
     );
     if (!event.rowCount) fail(404, 'Event not found.');

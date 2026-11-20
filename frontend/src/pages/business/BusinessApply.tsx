@@ -12,6 +12,19 @@ export function BusinessApply() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  async function hostAtOneOffLocation() {
+    setBusy(true);
+    setError('');
+    try {
+      await api('/business/host', 'POST', {});
+      await refresh();
+      navigate('/business');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
@@ -52,6 +65,20 @@ export function BusinessApply() {
             <ArrowUpRight size={18} />
           </button>
         </form>
+      )}
+      {user!.role === 'member' && (
+        <div className="panel">
+          <h2>Hosting at a one-off location?</h2>
+          <p>You can submit a gathering for review without registering the place as a venue.</p>
+          <button
+            type="button"
+            className="button ghost"
+            disabled={busy}
+            onClick={hostAtOneOffLocation}
+          >
+            Continue as a host <ArrowUpRight size={18} />
+          </button>
+        </div>
       )}
     </section>
   );

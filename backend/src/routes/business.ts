@@ -5,12 +5,54 @@ import { eventSelectSql } from '../database/event-query';
 import type { RouteDependencies } from './dependencies';
 import { venueSchema, eventSchema } from '../validation';
 import { createVenueOwnershipCheck } from '../services/venue-ownership';
+import type { CurrentUser } from '../http/authentication';
+import type { events as eventTable } from '../database/schema';
 import { randomUUID } from 'node:crypto';
 export function registerBusinessRoutes(
   app: Express,
   { pool, users, requireUser, requireRole }: RouteDependencies,
 ) {
   const requireVenueOwner = createVenueOwnershipCheck(pool);
+  async function requireEventOwner(
+    event: Pick<typeof eventTable.$inferSelect, 'venue_id' | 'host_id'>,
+    user: CurrentUser,
+  ) {
+    if (event.venue_id) await requireVenueOwner(event.venue_id, user);
+    else if (event.host_id !== user.id) fail(403, 'You can only manage your own gathering.');
+  }
+  async function ownedEvent(id: string, user: CurrentUser) {
+    const event = (
+      await pool.query<typeof eventTable.$inferSelect>('SELECT * FROM events WHERE id=$1', [id])
+    ).rows[0];
+    if (!event) fail(404, 'Event not found.');
+    await requireEventOwner(event, user);
+    return event;
+  }
+  async function eventValues(input: z.infer<typeof eventSchema>, user: CurrentUser) {
+    if (input.venue_id) {
+      const venue = await requireVenueOwner(input.venue_id, user);
+      if (input.status === 'pending' && venue.status !== 'approved')
+        fail(409, 'Your venue needs approval before submitting events.');
+    }
+    return [
+      input.venue_id ?? null,
+      input.venue_id ? null : user.id,
+      input.location ?? null,
+      input.title,
+      input.description,
+      input.category,
+      input.starts_at,
+      input.duration,
+      input.capacity,
+      input.image,
+      input.status,
+    ];
+  }
+  app.post('/api/business/host', requireUser, async (req, res) => {
+    if (req.currentUser!.role === 'admin') fail(409, 'Use a separate member account to host.');
+    await users.becomeHost(req.currentUser!.id);
+    res.json({ ok: true });
+  });
   app.post('/api/business/apply', requireUser, async (req, res) => {
     if (req.currentUser!.role === 'admin') fail(409, 'Use a business account to register a venue.');
     const data = venueSchema.parse(req.body);
@@ -24,9 +66,10 @@ export function registerBusinessRoutes(
       ])
     ).rows;
     const events = (
-      await pool.query(`${eventSelectSql} WHERE v.owner_id=$1 ORDER BY e.starts_at DESC`, [
-        req.currentUser!.id,
-      ])
+      await pool.query(
+        `${eventSelectSql} WHERE COALESCE(v.owner_id, e.host_id)=$1 ORDER BY e.starts_at DESC`,
+        [req.currentUser!.id],
+      )
     ).rows;
     res.json({ venues, events });
   });
@@ -49,73 +92,45 @@ export function registerBusinessRoutes(
   });
   app.post('/api/business/events', requireUser, requireRole('business'), async (req, res) => {
     const input = eventSchema.parse(req.body);
-    const venue = await requireVenueOwner(input.venue_id, req.currentUser!);
-    if (input.status === 'pending' && venue.status !== 'approved')
-      fail(409, 'Your venue needs approval before submitting events.');
+    const values = await eventValues(input, req.currentUser!);
     res
       .status(201)
       .json(
         (
           await pool.query(
-            'INSERT INTO events(id,venue_id,title,description,category,starts_at,duration,capacity,image,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *',
-            [
-              randomUUID(),
-              input.venue_id,
-              input.title,
-              input.description,
-              input.category,
-              input.starts_at,
-              input.duration,
-              input.capacity,
-              input.image,
-              input.status,
-            ],
+            'INSERT INTO events(id,venue_id,host_id,location,title,description,category,starts_at,duration,capacity,image,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *',
+            [randomUUID(), ...values],
           )
         ).rows[0],
       );
   });
   app.patch('/api/business/events/:id', requireUser, requireRole('business'), async (req, res) => {
     const input = eventSchema.parse(req.body);
-    const venue = await requireVenueOwner(input.venue_id, req.currentUser!);
-    const event = (await pool.query('SELECT * FROM events WHERE id=$1', [req.params.id])).rows[0];
-    if (!event) fail(404, 'Event not found.');
-    await requireVenueOwner(event.venue_id, req.currentUser!);
-    if (!['draft', 'rejected'].includes(event.status))
+    await ownedEvent(String(req.params.id), req.currentUser!);
+    const values = await eventValues(input, req.currentUser!);
+    const updated = await pool.query(
+      `UPDATE events SET venue_id=$1,host_id=$2,location=$3,title=$4,description=$5,category=$6,
+       starts_at=$7,duration=$8,capacity=$9,image=$10,status=$11,review_note=''
+       WHERE id=$12 AND status IN ('draft', 'rejected') RETURNING *`,
+      [...values, req.params.id],
+    );
+    if (!updated.rowCount)
       fail(
         409,
         'Only drafts and rejected events can be edited. Cancel a published event if plans change.',
       );
-    if (input.status === 'pending' && venue.status !== 'approved')
-      fail(409, 'Your venue needs approval before submitting events.');
-    res.json(
-      (
-        await pool.query(
-          "UPDATE events SET venue_id=$1,title=$2,description=$3,category=$4,starts_at=$5,duration=$6,capacity=$7,image=$8,status=$9,review_note='' WHERE id=$10 RETURNING *",
-          [
-            input.venue_id,
-            input.title,
-            input.description,
-            input.category,
-            input.starts_at,
-            input.duration,
-            input.capacity,
-            input.image,
-            input.status,
-            req.params.id,
-          ],
-        )
-      ).rows[0],
-    );
+    res.json(updated.rows[0]);
   });
   app.post(
     '/api/business/events/:id/cancel',
     requireUser,
     requireRole('business'),
     async (req, res) => {
-      const event = (await pool.query('SELECT * FROM events WHERE id=$1', [req.params.id])).rows[0];
-      if (!event) fail(404, 'Event not found.');
-      await requireVenueOwner(event.venue_id, req.currentUser!);
-      await pool.query("UPDATE events SET status='cancelled' WHERE id=$1", [event.id]);
+      const event = await ownedEvent(String(req.params.id), req.currentUser!);
+      await pool.query(
+        "UPDATE events SET status='cancelled',cancelled_at=CASE WHEN status='approved' THEN clock_timestamp() ELSE cancelled_at END WHERE id=$1 AND status<>'cancelled'",
+        [event.id],
+      );
       res.json({ ok: true });
     },
   );
@@ -124,9 +139,7 @@ export function registerBusinessRoutes(
     requireUser,
     requireRole('business'),
     async (req, res) => {
-      const event = (await pool.query('SELECT * FROM events WHERE id=$1', [req.params.id])).rows[0];
-      if (!event) fail(404, 'Event not found.');
-      await requireVenueOwner(event.venue_id, req.currentUser!);
+      const event = await ownedEvent(String(req.params.id), req.currentUser!);
       res.json(
         (
           await pool.query(
@@ -145,12 +158,12 @@ export function registerBusinessRoutes(
       const input = z.object({ checked_in: z.boolean() }).parse(req.body);
       const booking = (
         await pool.query(
-          'SELECT b.*,e.venue_id,e.status event_status FROM bookings b JOIN events e ON e.id=b.event_id WHERE b.id=$1',
+          'SELECT b.*,e.venue_id,e.host_id,e.status event_status FROM bookings b JOIN events e ON e.id=b.event_id WHERE b.id=$1',
           [req.params.id],
         )
       ).rows[0];
       if (!booking || booking.status !== 'confirmed') fail(404, 'Booking not found.');
-      await requireVenueOwner(booking.venue_id, req.currentUser!);
+      await requireEventOwner(booking, req.currentUser!);
       if (booking.event_status === 'cancelled') fail(409, 'This event is cancelled.');
       await pool.query('UPDATE bookings SET checked_in=$1 WHERE id=$2', [
         input.checked_in,

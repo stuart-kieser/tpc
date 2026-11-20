@@ -5,6 +5,7 @@ import {
   boolean,
   timestamp,
   integer,
+  jsonb,
   bigserial,
   index,
   unique,
@@ -13,6 +14,12 @@ import {
 } from 'drizzle-orm/pg-core';
 
 export type UserRole = 'member' | 'business' | 'admin';
+export type EventLocation = {
+  name: string;
+  address: string;
+  city: string;
+  directions_url: string;
+};
 const instant = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
 // Preserve the original Better Auth table and column names when adopting existing databases.
@@ -115,9 +122,9 @@ export const events = pgTable(
   'events',
   {
     id: text('id').primaryKey(),
-    venue_id: text('venue_id')
-      .notNull()
-      .references(() => venues.id),
+    venue_id: text('venue_id').references(() => venues.id),
+    host_id: text('host_id').references(() => user.id),
+    location: jsonb('location').$type<EventLocation>(),
     title: text('title').notNull(),
     description: text('description').notNull(),
     category: text('category').notNull(),
@@ -127,11 +134,17 @@ export const events = pgTable(
     price: integer('price').notNull().default(0),
     image: text('image').notNull().default('coffee'),
     status: text('status').notNull().default('draft'),
+    cancelled_at: instant('cancelled_at'),
     review_note: text('review_note').notNull().default(''),
     created_at: instant('created_at').notNull().defaultNow(),
   },
   (table) => [
     index('events_discovery').on(table.status, table.starts_at),
+    index('events_host_id_idx').on(table.host_id),
+    check(
+      'events_location_check',
+      sql`(${table.venue_id} IS NOT NULL AND ${table.host_id} IS NULL AND ${table.location} IS NULL) OR (${table.venue_id} IS NULL AND ${table.host_id} IS NOT NULL AND ${table.location} IS NOT NULL)`,
+    ),
     check('events_duration_check', sql`${table.duration} BETWEEN 15 AND 1440`),
     check('events_capacity_check', sql`${table.capacity} BETWEEN 1 AND 1000`),
     check('events_price_check', sql`${table.price} = 0`),
@@ -181,3 +194,43 @@ export const auditLog = pgTable('audit_log', {
   note: text('note').notNull().default(''),
   created_at: instant('created_at').defaultNow(),
 });
+
+export const pushSubscriptions = pgTable(
+  'push_subscriptions',
+  {
+    id: text('id').primaryKey(),
+    user_id: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    endpoint: text('endpoint').notNull().unique(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    expires_at: instant('expires_at'),
+    created_at: instant('created_at').notNull().defaultNow(),
+  },
+  (table) => [index('push_subscriptions_user_id_idx').on(table.user_id)],
+);
+
+export const pushDeliveries = pgTable(
+  'push_deliveries',
+  {
+    subscription_id: text('subscription_id')
+      .notNull()
+      .references(() => pushSubscriptions.id, { onDelete: 'cascade' }),
+    event_id: text('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<'reminder' | 'cancellation'>().notNull(),
+    expires_at: instant('expires_at').notNull(),
+    next_attempt_at: instant('next_attempt_at').notNull().defaultNow(),
+    attempts: integer('attempts').notNull().default(0),
+    finished_at: instant('finished_at'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.subscription_id, table.event_id, table.kind] }),
+    index('push_deliveries_due_idx')
+      .on(table.next_attempt_at)
+      .where(sql`${table.finished_at} IS NULL`),
+    check('push_deliveries_kind_check', sql`${table.kind} IN ('reminder','cancellation')`),
+  ],
+);

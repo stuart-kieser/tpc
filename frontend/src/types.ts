@@ -7,6 +7,13 @@ export type User = {
   interests: string[];
 };
 
+export type EventLocation = {
+  name: string;
+  address: string;
+  city: string;
+  directions_url: string;
+};
+
 export type Event = {
   id: string;
   title: string;
@@ -19,7 +26,9 @@ export type Event = {
   image: string;
   status: string;
   review_note: string;
-  venue_id: string;
+  venue_id: string | null;
+  location: EventLocation | null;
+  directions_url: string | null;
   venue_name: string;
   venue_description: string;
   city: string;

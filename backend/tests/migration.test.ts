@@ -94,6 +94,7 @@ it('accepts existing sessions through the Drizzle adapter', async () => {
   expect(me.body.id).toBe('legacy-admin');
 });
 it('repeats Drizzle migrations and seed without changing existing credentials or records', async () => {
+  const applied = await db.pool.query('SELECT * FROM drizzle.__drizzle_migrations ORDER BY id');
   await migrate(db.pool);
   await seed(db.pool);
   expect(
@@ -101,9 +102,8 @@ it('repeats Drizzle migrations and seed without changing existing credentials or
       .rows,
   ).toEqual([{ id: 'legacy-account', password: passwordHash }]);
   expect(
-    (await db.pool.query('SELECT count(*)::int count FROM drizzle.__drizzle_migrations')).rows[0]
-      .count,
-  ).toBe(1);
+    (await db.pool.query('SELECT * FROM drizzle.__drizzle_migrations ORDER BY id')).rows,
+  ).toEqual(applied.rows);
 });
 it('rolls back business role promotion if venue insertion fails', async () => {
   const users = userRepository(createDatabase(db.pool));

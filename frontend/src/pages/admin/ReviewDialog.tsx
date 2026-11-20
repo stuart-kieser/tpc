@@ -117,6 +117,19 @@ export function ReviewDialog({ target, onClose, onReviewed }: ReviewDialogProps)
             Visit website <ArrowUpRight size={14} />
           </a>
         )}
+        {'location' in record && record.location && (
+          <p>
+            One-off location
+            {record.directions_url && (
+              <>
+                {' · '}
+                <a href={record.directions_url} target="_blank" rel="noreferrer">
+                  Check directions <ArrowUpRight size={14} />
+                </a>
+              </>
+            )}
+          </p>
+        )}
         <label>
           Feedback for the host
           <textarea

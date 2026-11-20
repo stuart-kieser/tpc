@@ -37,11 +37,7 @@ export function BusinessPortal() {
           <h1>Your place. More possibility.</h1>
           <p>Welcome back, {user!.name.split(' ')[0]}. Let’s bring people together.</p>
         </div>
-        <button
-          className="button blue-button"
-          onClick={() => setEditing(null)}
-          disabled={!data.venues.length}
-        >
+        <button className="button blue-button" onClick={() => setEditing(null)}>
           <Plus size={18} />
           Create a gathering
         </button>
@@ -78,7 +74,8 @@ export function BusinessPortal() {
           <Building2 size={20} />
           <p>
             <strong>Your venue application is being reviewed.</strong> You can prepare event drafts
-            while you wait. Submitting an event requires an approved venue.
+            while you wait. Gatherings at this venue need venue approval before submission. You can
+            submit a gathering at a one-off location now.
           </p>
         </div>
       )}
