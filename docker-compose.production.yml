@@ -1,3 +1,6 @@
+# Keep the project name and PostgreSQL volume used by docs/deployment/compose.yaml.
+name: deployment
+
 services:
   db:
     image: postgres:18
@@ -5,7 +8,7 @@ services:
     environment:
       POSTGRES_DB: tpc
       POSTGRES_USER: tpc
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env.production}
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
@@ -17,17 +20,17 @@ services:
       - app
   backend:
     build:
-      context: ../../backend
+      context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
       NODE_ENV: production
       PORT: 4000
       TRUST_PROXY: loopback,linklocal,uniquelocal
-      APP_URL: ${APP_URL:?Set APP_URL in .env}
-      DATABASE_URL: postgresql://tpc:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/tpc
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
-      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?Set SEED_ADMIN_PASSWORD in .env}
+      APP_URL: ${APP_URL:?Set APP_URL in backend/.env.production}
+      DATABASE_URL: postgresql://tpc:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env.production}@db:5432/tpc
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in backend/.env.production}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?Set SEED_ADMIN_PASSWORD in backend/.env.production}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
@@ -50,10 +53,10 @@ services:
       - push_egress
   frontend:
     build:
-      context: ../../frontend
+      context: ./frontend
       dockerfile: Dockerfile
       additional_contexts:
-        proxy_config: ${PROXY_REPO_PATH:?Set PROXY_REPO_PATH to the absolute path of the proxy checkout}/nginx/apps/tpc
+        proxy_config: ${PROXY_REPO_PATH:?Set PROXY_REPO_PATH in frontend/.env.production}/nginx/apps/tpc
     restart: unless-stopped
     expose:
       - "8080"

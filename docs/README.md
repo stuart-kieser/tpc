@@ -58,30 +58,34 @@ See [backend instructions](../backend/README.md) for Drizzle migration commands 
 
 ## Deployment
 
-TPC runs behind the shared Nginx proxy using the same Docker network and Certbot setup as SGP. Only the frontend joins `proxy-network`, where it is reachable as `tpc-frontend:8080`. It serves the website and forwards `/api/` to the backend over TPC's private network. PostgreSQL stays on that private network. The backend also has a dedicated network for outbound HTTPS to browser push services. TPC publishes no host ports.
+TPC runs behind the shared Nginx proxy using the same Docker network and Certbot setup as SGP. The [production Compose file](../docker-compose.production.yml) is in the repository root. Only the frontend joins `proxy-network`, where it is reachable as `tpc-frontend:8080`. It serves the website and forwards `/api/` to the backend over TPC's private network. PostgreSQL stays on that private network. The backend also has a dedicated network for outbound HTTPS to browser push services. TPC publishes no host ports.
 
-Copy [the deployment environment example](deployment/.env.example) to `docs/deployment/.env`. Set `APP_URL` to the public HTTPS origin and `PROXY_REPO_PATH` to the absolute path of the shared proxy checkout. Compose uses `nginx/apps/tpc/frontend.conf` from that checkout when building the frontend image. Check out both repositories before building in CI.
+Copy the [backend example](../backend/.env.production.example) to `backend/.env.production` and the [frontend example](../frontend/.env.production.example) to `frontend/.env.production`. The backend file holds `APP_URL=https://the3rdplace.co.za`, PostgreSQL and authentication settings, and optional Web Push keys. The frontend file holds `PROXY_REPO_PATH`, the absolute path of the shared proxy checkout. Compose uses `nginx/apps/tpc/frontend.conf` from that checkout when building the frontend image. Check out both repositories before building in CI.
+
+If you already have a root `.env.production` or `docs/deployment/.env`, put `PROXY_REPO_PATH` in the frontend file and the backend settings in the backend file. Keep the existing PostgreSQL password and auth secret.
 
 Generate an auth secret of at least 32 characters and choose an initial admin password of at least 12 characters. Use a long random URL-safe PostgreSQL password, such as a 64-character hex value, because Compose inserts it into `DATABASE_URL`.
 
 Start the shared Nginx proxy using its repository's instructions. If this is a new host, create the external network once with `docker network create proxy-network` before starting the proxy. Then run from the TPC repository root:
 
 ```bash
-docker compose --env-file docs/deployment/.env -f docs/deployment/compose.yaml config --quiet
-docker compose --env-file docs/deployment/.env -f docs/deployment/compose.yaml up -d --build --wait
+docker compose --env-file backend/.env.production --env-file frontend/.env.production -f docker-compose.production.yml config --quiet
+docker compose --env-file backend/.env.production --env-file frontend/.env.production -f docker-compose.production.yml up -d --build --wait
 ```
 
-Point the public hostname's DNS at the proxy. In the proxy checkout, copy `nginx/conf.d/tpc-http.conf.example` to `nginx/conf.d/tpc.conf` and replace `tpc.example` with the hostname from `APP_URL`. This serves only the ACME challenge during certificate issuance. Test and reload Nginx, then issue the certificate from the proxy checkout:
+The root Compose file keeps the original `deployment` project name, so an existing `deployment_postgres_data` volume is reused. If you deployed with a custom project name, use that same `-p` value.
+
+Point the DNS for `the3rdplace.co.za` at the proxy. In the proxy checkout, copy `nginx/conf.d/tpc-http.conf.example` to `nginx/conf.d/tpc.conf`. This serves only the ACME challenge during certificate issuance. Test and reload Nginx, then issue the certificate from the proxy checkout:
 
 ```bash
 docker compose -f docker-compose.nginx.yml exec -T nginx nginx -t
 docker compose -f docker-compose.nginx.yml exec -T nginx nginx -s reload
 docker compose -f docker-compose.certbot.yml run --rm certbot certonly \
   --webroot -w /var/www/certbot --email YOUR_EMAIL --agree-tos --non-interactive \
-  -d YOUR_DOMAIN
+  -d the3rdplace.co.za
 ```
 
-Replace `nginx/conf.d/tpc.conf` with `nginx/conf.d/tpc-https.conf.example` from the proxy checkout. Replace every `tpc.example` with the public hostname and ensure the certificate paths match the certificate Certbot issued. Test and reload Nginx again, then check `https://YOUR_DOMAIN/api/health`. The shared proxy's existing Certbot renewal flow covers TPC.
+Replace `nginx/conf.d/tpc.conf` with `nginx/conf.d/tpc-https.conf.example` from the proxy checkout. Ensure the certificate paths match the certificate Certbot issued. Test and reload Nginx again, then check `https://the3rdplace.co.za/api/health`. The shared proxy's existing Certbot renewal flow covers TPC.
 
 Back up PostgreSQL and monitor `/api/health`. Backend startup applies migrations and seeds only the admin on a fresh production database. Existing passwords are never overwritten. Replace development demo data and credentials before exposing an existing development database.
 
@@ -99,7 +103,7 @@ On a published gathering, select **Share on WhatsApp** to open a draft containin
 
 ### Enable PWA notifications
 
-Set `VAPID_SUBJECT` to a monitored `mailto:` address and set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in the deployment environment or `backend/.env`. Generate one key pair from `backend` with `npx web-push generate-vapid-keys`. Keep the private key server-side. If you replace the keys, members must subscribe again.
+Set `VAPID_SUBJECT` to a monitored `mailto:` address and set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `backend/.env.production` for Compose or `backend/.env` for a local production build. Generate one key pair from `backend` with `npx web-push generate-vapid-keys`. Keep the private key server-side. If you replace the keys, members must subscribe again.
 
 In a supported browser on the HTTPS production build, go to **My place → My profile → Gathering notifications** and enable notifications on that device. Reminders become due 24 hours before a gathering for members with a confirmed RSVP. Members who RSVP within that window become eligible immediately. Cancellation alerts go to devices opted in at the time of a published gathering's cancellation. Turning notifications off removes that device's subscription. On iPhone or iPad, open the app from the Home Screen.
 
