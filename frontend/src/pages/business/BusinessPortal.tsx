@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowUpRight, Plus, Building2, CalendarDays, Users, Pencil, MapPin } from 'lucide-react';
 import { type BusinessData } from './types';
 import { VenueFields } from './VenueFields';
@@ -17,10 +17,24 @@ import { formatDate, formatTime } from '../../utils/date';
 export function BusinessPortal() {
   const { data, error, loading, reload } = useLoad<BusinessData>('/business');
   const { user, notify } = useApp();
+  const [params, setParams] = useSearchParams();
+  const creating = params.get('create') === '1';
+  const isBusiness = user?.role === 'business';
   const [tab, setTab] = useState('events');
-  const [editing, setEditing] = useState<Event | null | undefined>();
+  const [editing, setEditing] = useState<Event>();
   const [editVenue, setEditVenue] = useState<Venue | null>(null);
   const [attendees, setAttendees] = useState<Event | null>(null);
+  function createGathering() {
+    setTab('events');
+    setEditing(undefined);
+    setEditVenue(null);
+    setAttendees(null);
+    setParams({ create: '1' });
+  }
+  function closeForm() {
+    if (creating) setParams({}, { replace: true });
+    setEditing(undefined);
+  }
   if (loading && !data) return <Loading />;
   if (error)
     return (
@@ -31,23 +45,25 @@ export function BusinessPortal() {
   if (!data) return null;
   return (
     <section className="page wrap">
-      <p className="eyebrow">BUSINESS PORTAL · THE COLLECTIVE STARTS WITH YOU</p>
+      <p className="eyebrow">{isBusiness ? 'BUSINESS PORTAL' : 'HOSTING'}</p>
       <div className="page-heading">
         <div>
-          <h1>Your place. More possibility.</h1>
+          <h1>{isBusiness ? 'Your place. More possibility.' : 'My gatherings'}</h1>
           <p>Welcome back, {user!.name.split(' ')[0]}. Let’s bring people together.</p>
         </div>
-        <button className="button blue-button" onClick={() => setEditing(null)}>
+        <button className="button blue-button" onClick={createGathering}>
           <Plus size={18} />
           Create a gathering
         </button>
       </div>
-      <div className="stats-grid three">
-        <div>
-          <span>YOUR LOCAL PLACES</span>
-          <strong>{data.venues.length}</strong>
-          <small>{data.venues.filter((v) => v.status === 'approved').length} approved</small>
-        </div>
+      <div className={isBusiness ? 'stats-grid three' : 'stats-grid two'}>
+        {isBusiness && (
+          <div>
+            <span>YOUR LOCAL PLACES</span>
+            <strong>{data.venues.length}</strong>
+            <small>{data.venues.filter((v) => v.status === 'approved').length} approved</small>
+          </div>
+        )}
         <div>
           <span>UPCOMING GATHERINGS</span>
           <strong>
@@ -84,21 +100,24 @@ export function BusinessPortal() {
           <CalendarDays size={17} />
           My gatherings
         </button>
-        <button className={tab === 'venues' ? 'selected' : ''} onClick={() => setTab('venues')}>
-          <Building2 size={17} />
-          My places
-        </button>
+        {isBusiness && (
+          <button className={tab === 'venues' ? 'selected' : ''} onClick={() => setTab('venues')}>
+            <Building2 size={17} />
+            My places
+          </button>
+        )}
         <Link to="/my">
           My member profile <ArrowUpRight size={16} />
         </Link>
       </div>
-      {editing !== undefined ? (
+      {creating || editing ? (
         <EventForm
+          key={editing?.id ?? 'new'}
           venues={data.venues}
-          event={editing}
-          onClose={() => setEditing(undefined)}
+          event={editing ?? null}
+          onClose={closeForm}
           onSaved={async () => {
-            setEditing(undefined);
+            closeForm();
             await reload();
           }}
         />
@@ -227,7 +246,7 @@ export function BusinessPortal() {
           <CalendarDays size={36} />
           <h2>Your first gathering starts here.</h2>
           <p>Something simple is a good place to begin.</p>
-          <button className="button" onClick={() => setEditing(null)}>
+          <button className="button" onClick={createGathering}>
             Create a gathering <Plus size={17} />
           </button>
         </div>

@@ -36,6 +36,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="signup" element={<AuthPage signup />} />
               <Route element={<RequireAccount />}>
                 <Route path="my" element={<MemberPortal />} />
+                <Route path="hosting" element={<BusinessPortal />} />
                 <Route path="business/apply" element={<BusinessApply />} />
               </Route>
               <Route element={<RequireAccount role="business" />}>

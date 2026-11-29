@@ -30,6 +30,7 @@ export function registerBusinessRoutes(
   }
   async function eventValues(input: z.infer<typeof eventSchema>, user: CurrentUser) {
     if (input.venue_id) {
+      if (user.role !== 'business') fail(403, 'Register a venue to host a gathering there.');
       const venue = await requireVenueOwner(input.venue_id, user);
       if (input.status === 'pending' && venue.status !== 'approved')
         fail(409, 'Your venue needs approval before submitting events.');
@@ -48,6 +49,8 @@ export function registerBusinessRoutes(
       input.status,
     ];
   }
+  const requireHost = requireRole('member', 'business', 'admin');
+
   app.post('/api/business/host', requireUser, async (req, res) => {
     if (req.currentUser!.role === 'admin') fail(409, 'Use a separate member account to host.');
     await users.becomeHost(req.currentUser!.id);
@@ -59,7 +62,7 @@ export function registerBusinessRoutes(
     const venue = await users.applyAsBusiness(req.currentUser!.id, data);
     res.status(201).json(venue);
   });
-  app.get('/api/business', requireUser, requireRole('business'), async (req, res) => {
+  app.get('/api/business', requireUser, requireHost, async (req, res) => {
     const venues = (
       await pool.query('SELECT * FROM venues WHERE owner_id=$1 ORDER BY created_at', [
         req.currentUser!.id,
@@ -90,7 +93,7 @@ export function registerBusinessRoutes(
     );
     res.json(result.rows[0]);
   });
-  app.post('/api/business/events', requireUser, requireRole('business'), async (req, res) => {
+  app.post('/api/business/events', requireUser, requireHost, async (req, res) => {
     const input = eventSchema.parse(req.body);
     const values = await eventValues(input, req.currentUser!);
     res
@@ -104,7 +107,7 @@ export function registerBusinessRoutes(
         ).rows[0],
       );
   });
-  app.patch('/api/business/events/:id', requireUser, requireRole('business'), async (req, res) => {
+  app.patch('/api/business/events/:id', requireUser, requireHost, async (req, res) => {
     const input = eventSchema.parse(req.body);
     await ownedEvent(String(req.params.id), req.currentUser!);
     const values = await eventValues(input, req.currentUser!);
@@ -121,55 +124,40 @@ export function registerBusinessRoutes(
       );
     res.json(updated.rows[0]);
   });
-  app.post(
-    '/api/business/events/:id/cancel',
-    requireUser,
-    requireRole('business'),
-    async (req, res) => {
-      const event = await ownedEvent(String(req.params.id), req.currentUser!);
-      await pool.query(
-        "UPDATE events SET status='cancelled',cancelled_at=CASE WHEN status='approved' THEN clock_timestamp() ELSE cancelled_at END WHERE id=$1 AND status<>'cancelled'",
-        [event.id],
-      );
-      res.json({ ok: true });
-    },
-  );
-  app.get(
-    '/api/business/events/:id/attendees',
-    requireUser,
-    requireRole('business'),
-    async (req, res) => {
-      const event = await ownedEvent(String(req.params.id), req.currentUser!);
-      res.json(
-        (
-          await pool.query(
-            'SELECT b.id,b.checked_in,u.name FROM bookings b JOIN "user" u ON u.id=b.user_id WHERE b.event_id=$1 AND b.status=\'confirmed\' ORDER BY b.created_at',
-            [event.id],
-          )
-        ).rows,
-      );
-    },
-  );
-  app.patch(
-    '/api/business/attendees/:id',
-    requireUser,
-    requireRole('business'),
-    async (req, res) => {
-      const input = z.object({ checked_in: z.boolean() }).parse(req.body);
-      const booking = (
+  app.post('/api/business/events/:id/cancel', requireUser, requireHost, async (req, res) => {
+    const event = await ownedEvent(String(req.params.id), req.currentUser!);
+    await pool.query(
+      "UPDATE events SET status='cancelled',cancelled_at=CASE WHEN status='approved' THEN clock_timestamp() ELSE cancelled_at END WHERE id=$1 AND status<>'cancelled'",
+      [event.id],
+    );
+    res.json({ ok: true });
+  });
+  app.get('/api/business/events/:id/attendees', requireUser, requireHost, async (req, res) => {
+    const event = await ownedEvent(String(req.params.id), req.currentUser!);
+    res.json(
+      (
         await pool.query(
-          'SELECT b.*,e.venue_id,e.host_id,e.status event_status FROM bookings b JOIN events e ON e.id=b.event_id WHERE b.id=$1',
-          [req.params.id],
+          'SELECT b.id,b.checked_in,u.name FROM bookings b JOIN "user" u ON u.id=b.user_id WHERE b.event_id=$1 AND b.status=\'confirmed\' ORDER BY b.created_at',
+          [event.id],
         )
-      ).rows[0];
-      if (!booking || booking.status !== 'confirmed') fail(404, 'Booking not found.');
-      await requireEventOwner(booking, req.currentUser!);
-      if (booking.event_status === 'cancelled') fail(409, 'This event is cancelled.');
-      await pool.query('UPDATE bookings SET checked_in=$1 WHERE id=$2', [
-        input.checked_in,
-        req.params.id,
-      ]);
-      res.json({ ok: true });
-    },
-  );
+      ).rows,
+    );
+  });
+  app.patch('/api/business/attendees/:id', requireUser, requireHost, async (req, res) => {
+    const input = z.object({ checked_in: z.boolean() }).parse(req.body);
+    const booking = (
+      await pool.query(
+        'SELECT b.*,e.venue_id,e.host_id,e.status event_status FROM bookings b JOIN events e ON e.id=b.event_id WHERE b.id=$1',
+        [req.params.id],
+      )
+    ).rows[0];
+    if (!booking || booking.status !== 'confirmed') fail(404, 'Booking not found.');
+    await requireEventOwner(booking, req.currentUser!);
+    if (booking.event_status === 'cancelled') fail(409, 'This event is cancelled.');
+    await pool.query('UPDATE bookings SET checked_in=$1 WHERE id=$2', [
+      input.checked_in,
+      req.params.id,
+    ]);
+    res.json({ ok: true });
+  });
 }

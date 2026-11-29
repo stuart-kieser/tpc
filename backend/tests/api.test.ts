@@ -113,7 +113,7 @@ describe('Identity and permission boundaries', () => {
   it('rejects anonymous and member access to protected portals', async () => {
     expect((await request(app).get('/api/admin')).status).toBe(401);
     expect((await member.get('/api/admin')).status).toBe(403);
-    expect((await member.get('/api/business')).status).toBe(403);
+    expect((await member.get('/api/business')).body).toEqual({ venues: [], events: [] });
     expect((await host.get('/api/admin')).status).toBe(403);
   });
   it('blocks cross-origin and non-JSON app mutations', async () => {
@@ -313,7 +313,6 @@ describe('Business to admin publication lifecycle', () => {
   });
   it('reviews and publishes one-off gatherings without registering a venue', async () => {
     const organizer = await signup('one_off_host');
-    expect((await organizer.post('/api/business/host').send({})).status).toBe(200);
     const details = {
       title: 'Books in the courtyard',
       description: 'Bring a favourite book and join a welcoming conversation in the courtyard.',
@@ -332,6 +331,17 @@ describe('Business to admin publication lifecycle', () => {
     expect(
       (await organizer.post('/api/business/events').send({ ...details, venue_id: 'dough' })).status,
     ).toBe(400);
+    expect(
+      (
+        await organizer
+          .post('/api/business/events')
+          .send({ ...details, location: null, venue_id: 'dough' })
+      ).status,
+    ).toBe(403);
+    const adminDraft = await admin
+      .post('/api/business/events')
+      .send({ ...details, title: 'Admin-hosted book gathering', status: 'draft' });
+    expect(adminDraft.status).toBe(201);
     const proposed = await organizer.post('/api/business/events').send(details);
     expect(proposed.status).toBe(201);
     const id = proposed.body.id;

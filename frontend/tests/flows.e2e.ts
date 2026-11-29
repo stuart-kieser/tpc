@@ -154,9 +154,8 @@ test('one-off gathering is moderated, shareable and bookable', async ({ browser,
         })
       ).ok(),
     ).toBe(true);
-    await host.goto('/business/apply');
-    await host.getByRole('button', { name: 'Continue as a host' }).click();
-    await host.getByRole('button', { name: 'Create a gathering', exact: true }).first().click();
+    await host.goto('/discover');
+    await host.getByRole('link', { name: 'Create a gathering', exact: true }).click();
     await expect(host.getByLabel('At which place?')).toHaveValue('one-off');
     await host.getByLabel('Gathering title').fill(title);
     await host.getByLabel('Place name').fill('Library Courtyard');

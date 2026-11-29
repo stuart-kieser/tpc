@@ -112,3 +112,7 @@ To verify delivery with a real browser, opt in on a test device, RSVP to an appr
 ### Create gatherings at unlisted places
 
 From the venue application page, select **Continue as a host** to open the business portal without registering a venue. When creating a gathering, choose **One-off location** and enter the place name, street address, city, and an optional directions link. An administrator reviews those details along with the gathering. Once approved, the gathering appears in Discovery with directions, RSVPs, and calendar downloads. Its location stays out of the venue list. Gatherings linked to registered venues still require venue approval.
+
+## About page
+
+at the bottom of the page. add the partners on a rotating carrousel.

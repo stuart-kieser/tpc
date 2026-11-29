@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { ArrowUpRight, MapPin, CalendarDays, Search } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Plus, MapPin, CalendarDays, Search } from 'lucide-react';
 import { icons } from '../../components/CategoryIcons';
 import { EventCard } from '../../components/EventCard';
 import { useLoad } from '../../hooks/useLoad';
@@ -27,9 +27,10 @@ export function Discover() {
           <h1>Find your kind of people.</h1>
           <p>Good company is closer than you think.</p>
         </div>
-        <span className="handwritten">
-          Go on. Say yes. <ArrowUpRight />
-        </span>
+        <Link className="button blue-button" to="/hosting?create=1">
+          <Plus size={18} />
+          Create a gathering
+        </Link>
       </div>
       <div className="discovery-filters">
         <form

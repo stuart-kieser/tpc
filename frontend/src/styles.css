@@ -408,30 +408,6 @@ small {
   filter: saturate(0.7);
   object-position: 55% center;
 }
-.photo-frame:after {
-  content: '';
-  position: absolute;
-  inset: 60% 0 0;
-  background: linear-gradient(transparent, #563d39b3);
-  pointer-events: none;
-}
-.photo-caption {
-  position: absolute;
-  bottom: 23px;
-  left: 26px;
-  color: var(--surface);
-  z-index: 1;
-  font-size: 0.72rem;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--cream);
-}
 .sun-sticker {
   position: absolute;
   right: -8px;
@@ -1445,17 +1421,30 @@ legend {
 .stats-grid.three {
   grid-template-columns: repeat(3, 1fr);
 }
+.stats-grid.two {
+  grid-template-columns: repeat(2, 1fr);
+}
 .stats-grid > div {
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--cream);
+  border: 1px solid transparent;
   border-radius: 7px;
   padding: 22px;
+}
+.stats-grid > div:nth-child(2) {
+  background: var(--accent);
+  color: var(--surface);
+}
+.stats-grid > div:nth-child(3) {
+  background: var(--rose-tint);
+}
+.stats-grid > div:nth-child(4) {
+  background: var(--cocoa);
+  color: var(--surface);
 }
 .stats-grid span {
   display: block;
   font-size: 0.59rem;
   letter-spacing: 0.1em;
-  color: var(--muted);
   font-weight: 600;
 }
 .stats-grid strong {
@@ -1467,7 +1456,6 @@ legend {
 }
 .stats-grid small {
   font-size: 0.65rem;
-  color: var(--muted);
 }
 .notice {
   background: var(--cream);
@@ -1543,8 +1531,8 @@ th {
   font-size: 0.61rem;
   letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: var(--muted);
-  background: var(--sand);
+  color: var(--surface);
+  background: var(--cocoa);
   padding: 16px 20px;
   font-weight: 600;
 }
@@ -2182,11 +2170,6 @@ td:last-child {
     width: 90px;
     height: 90px;
     font-size: 0.6rem;
-  }
-  .photo-caption {
-    font-size: 0.65rem;
-    left: 20px;
-    bottom: 20px;
   }
   .little-note {
     left: 0;

@@ -71,9 +71,6 @@ export function Home() {
         <div className="hero-visual">
           <div className="photo-frame">
             <img src="/images/community.jpg" alt="Friends sharing a relaxed meal around a table" />
-            <div className="photo-caption">
-              <span className="live-dot" /> A table. A conversation. A beginning.
-            </div>
           </div>
           <div className="sun-sticker">
             <Sparkles size={25} />

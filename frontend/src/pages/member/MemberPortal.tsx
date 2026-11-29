@@ -42,6 +42,12 @@ export function MemberPortal() {
             </button>
           );
         })}
+        {user!.role !== 'business' && (
+          <Link to="/hosting">
+            <CalendarDays size={17} />
+            My gatherings <ArrowUpRight size={15} />
+          </Link>
+        )}
         {user!.role !== 'member' && (
           <Link to={user!.role === 'admin' ? '/admin' : '/business'}>
             {user!.role === 'admin' ? <ShieldCheck size={17} /> : <Building2 size={17} />}Open{' '}
