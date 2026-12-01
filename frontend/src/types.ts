@@ -46,6 +46,7 @@ export type Venue = {
   address: string;
   category: string;
   website: string;
+  logo: string | null;
   status: string;
   review_note: string;
   owner_name?: string;

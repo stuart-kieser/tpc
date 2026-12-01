@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { fail } from '../http/errors';
 import { eventSelectSql } from '../database/event-query';
 import type { RouteDependencies } from './dependencies';
-import { venueSchema, eventSchema } from '../validation';
+import { venueSchema, venueUpdateSchema, eventSchema } from '../validation';
 import { createVenueOwnershipCheck } from '../services/venue-ownership';
 import type { CurrentUser } from '../http/authentication';
 import type { events as eventTable } from '../database/schema';
@@ -78,9 +78,11 @@ export function registerBusinessRoutes(
   });
   app.patch('/api/business/venues/:id', requireUser, requireRole('business'), async (req, res) => {
     await requireVenueOwner(String(req.params.id), req.currentUser!);
-    const input = venueSchema.parse(req.body);
+    const input = venueUpdateSchema.parse(req.body);
     const result = await pool.query(
-      "UPDATE venues SET name=$1,description=$2,city=$3,address=$4,category=$5,website=$6,status='pending',review_note='' WHERE id=$7 RETURNING *",
+      `UPDATE venues SET name=$1,description=$2,city=$3,address=$4,category=$5,website=$6,
+       logo=COALESCE($7,logo),status='pending',review_note=''
+       WHERE id=$8 AND (logo IS NOT NULL OR $7::text IS NOT NULL) RETURNING *`,
       [
         input.name,
         input.description,
@@ -88,9 +90,11 @@ export function registerBusinessRoutes(
         input.address,
         input.category,
         input.website,
+        input.logo ?? null,
         req.params.id,
       ],
     );
+    if (!result.rowCount) fail(400, 'Upload a venue logo.');
     res.json(result.rows[0]);
   });
   app.post('/api/business/events', requireUser, requireHost, async (req, res) => {

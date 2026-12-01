@@ -13,6 +13,8 @@ import { deliverPendingNotifications } from '../src/services/push-delivery';
 
 let db: Awaited<ReturnType<typeof connectDatabase>>, app: Express;
 const origin = 'http://localhost:3000';
+const venueLogo =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jB9sAAAAASUVORK5CYII=';
 type Agent = ReturnType<typeof request.agent>;
 let admin: Agent, host: Agent, member: Agent;
 async function signup(username: string) {
@@ -201,15 +203,22 @@ describe('Discovery and member plans', () => {
 describe('Business to admin publication lifecycle', () => {
   it('requires venue and event approval, then permits owned check-in and moderation', async () => {
     const business = await signup('new_business');
-    const venue = await business.post('/api/business/apply').send({
+    const details = {
       name: 'Test Café',
       description: 'A welcoming local space for neighbours to connect.',
       city: 'Cape Town',
       address: '1 Test Road, Gardens',
       category: 'Café',
       website: '',
-    });
+    };
+    expect((await business.post('/api/business/apply').send(details)).status).toBe(400);
+    const venue = await business.post('/api/business/apply').send({ ...details, logo: venueLogo });
     expect(venue.status).toBe(201);
+    const logoPath = `/api/place-logos/${venue.body.id}`;
+    expect((await request(app).get(logoPath)).status).toBe(404);
+    const updated = await business.patch(`/api/business/venues/${venue.body.id}`).send(details);
+    expect(updated.status).toBe(200);
+    expect(updated.body.logo).toBe(venueLogo);
     expect((await business.get('/api/me')).body.role).toBe('business');
     const payload = {
       venue_id: venue.body.id,
@@ -226,6 +235,11 @@ describe('Business to admin publication lifecycle', () => {
     expect(
       (await admin.patch(`/api/admin/venues/${venue.body.id}`).send({ status: 'approved' })).status,
     ).toBe(200);
+    expect((await request(app).get('/api/place-logos')).body).toContainEqual({
+      id: venue.body.id,
+      name: details.name,
+    });
+    expect((await request(app).get(logoPath)).headers['content-type']).toBe('image/png');
     const gathering = await business.post('/api/business/events').send(payload);
     expect(gathering.status).toBe(201);
     const id = gathering.body.id;
@@ -297,6 +311,7 @@ describe('Business to admin publication lifecycle', () => {
       description: 'A second welcoming local café space for everyone.',
       city: 'Durban',
       address: '2 Other Road',
+      logo: venueLogo,
       category: 'Café',
     });
     expect(

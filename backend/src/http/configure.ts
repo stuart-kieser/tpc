@@ -39,6 +39,9 @@ export function configureHttp(app: Express, auth: Auth) {
     }),
   );
   app.all('/api/auth/*splat', toNodeHandler(auth));
+  const venueJson = express.json({ limit: '384kb' });
+  app.post('/api/business/apply', venueJson);
+  app.patch('/api/business/venues/:id', venueJson);
   app.use(express.json({ limit: '32kb' }));
   // App mutations accept same-origin JSON requests only, including behind Vite's same-origin middleware.
   app.use('/api', (req, res, next) => {

@@ -97,6 +97,9 @@ export function ReviewDialog({ target, onClose, onReviewed }: ReviewDialogProps)
         </p>
         <h2 id="review-title">{'name' in record ? record.name : record.title}</h2>
         <Status value={record.status} />
+        {'logo' in record && record.logo && (
+          <img className="venue-logo" src={record.logo} alt={`${record.name} logo`} />
+        )}
         {'venue_name' in record && (
           <p>
             {record.venue_name} · {formatDate(record.starts_at)} · {record.capacity} places

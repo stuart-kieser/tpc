@@ -53,6 +53,17 @@ export function VenueFields({ venue }: { venue?: Venue }) {
         </label>
       </div>
       <label>
+        Venue logo
+        {venue?.logo && <img className="venue-logo" src={venue.logo} alt="Current venue logo" />}
+        <input
+          name="logo"
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          required={!venue?.logo}
+        />
+        <small>PNG, JPEG or WebP, up to 256 KB.</small>
+      </label>
+      <label>
         Tell us about your place
         <textarea
           name="description"

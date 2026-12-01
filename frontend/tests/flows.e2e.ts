@@ -78,6 +78,14 @@ test('business signup → venue approval → draft → publication → check-in'
   await host.getByRole('button', { name: 'Let’s get started' }).click();
   await expect(host.getByRole('heading', { name: 'Tell us about your place.' })).toBeVisible();
   await host.getByLabel('Venue name').fill(venueName);
+  await host.getByLabel('Venue logo').setInputFiles({
+    name: 'logo.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jB9sAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  });
   await host.getByLabel('Street address').fill('14 Test Street, Gardens');
   await host
     .getByLabel('Tell us about your place')
@@ -90,6 +98,10 @@ test('business signup → venue approval → draft → publication → check-in'
   await row.getByRole('button', { name: 'Review place' }).click();
   await admin.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(admin.getByRole('dialog')).not.toBeVisible();
+  await member.goto('/about');
+  const publicLogo = member.getByRole('img', { name: venueName });
+  await expect(publicLogo).toBeVisible();
+  await expect.poll(() => publicLogo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
   await host.reload();
   await host.getByRole('button', { name: 'Create a gathering', exact: true }).first().click();
   await host.getByLabel('Gathering title').fill(eventName);

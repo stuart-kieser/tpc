@@ -109,6 +109,7 @@ export const venues = pgTable(
     address: text('address').notNull(),
     category: text('category').notNull(),
     website: text('website').notNull().default(''),
+    logo: text('logo'),
     status: text('status').notNull().default('pending'),
     review_note: text('review_note').notNull().default(''),
     created_at: instant('created_at').notNull().defaultNow(),

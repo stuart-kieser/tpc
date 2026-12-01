@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ArrowUpRight } from 'lucide-react';
+import { PlaceLogoCarousel } from './PlaceLogoCarousel';
 
 export function About() {
   return (
@@ -33,6 +34,7 @@ export function About() {
       <Link className="button" to="/discover">
         Find your third place <ArrowUpRight size={18} />
       </Link>
+      <PlaceLogoCarousel />
     </article>
   );
 }

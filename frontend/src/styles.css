@@ -1082,6 +1082,102 @@ footer {
 .prose p {
   line-height: 1.9;
 }
+.venue-logo {
+  width: 96px;
+  height: 72px;
+  object-fit: contain;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.place-logos {
+  margin-top: 56px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.place-logos .section-heading {
+  margin-bottom: 16px;
+}
+.place-logos-window {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.place-logos-track,
+.place-logos-group {
+  display: flex;
+}
+.place-logos-group {
+  flex: 0 0 auto;
+  min-width: 100%;
+  justify-content: space-around;
+  align-items: center;
+  gap: 24px;
+  margin: 0;
+  padding: 16px 12px;
+  list-style: none;
+}
+.place-logos-group img {
+  width: 124px;
+  height: 72px;
+  object-fit: contain;
+}
+.sample-place-logo {
+  display: grid;
+  place-items: center;
+  width: 124px;
+  min-height: 72px;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--mint-tint);
+  color: var(--accent);
+  font-family: Georgia, serif;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+}
+.place-logos-group li:nth-child(2) .sample-place-logo {
+  background: var(--cream);
+  color: var(--ink);
+  font-style: italic;
+}
+.place-logos-group li:nth-child(3) .sample-place-logo {
+  background: var(--rose-tint);
+  color: var(--ink);
+  font-family: inherit;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.place-logos-group li:nth-child(4) .sample-place-logo {
+  background: var(--cocoa);
+  color: var(--surface);
+}
+.place-logos-track.rolling .place-logos-group {
+  animation: roll-place-logos var(--roll-duration, 24s) linear infinite;
+}
+.place-logos-track.paused .place-logos-group,
+.place-logos-window:hover .place-logos-group {
+  animation-play-state: paused;
+}
+@keyframes roll-place-logos {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .place-logos-control,
+  .place-logos-group[aria-hidden='true'] {
+    display: none;
+  }
+  .place-logos-window {
+    overflow-x: auto;
+  }
+  .place-logos-track.rolling .place-logos-group {
+    animation: none;
+  }
+}
 .story-image {
   height: 360px;
   border-radius: 8px;

@@ -17,7 +17,7 @@ export function BusinessApply() {
     setBusy(true);
     setError('');
     try {
-      await api('/business/apply', 'POST', readVenueForm(e.currentTarget));
+      await api('/business/apply', 'POST', await readVenueForm(e.currentTarget));
       await refresh();
       notify('Your place is on its way. We’ll review your application.');
       navigate('/business');

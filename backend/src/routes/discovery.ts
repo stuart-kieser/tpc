@@ -5,6 +5,22 @@ import { approvedLocationSql, eventSelectSql } from '../database/event-query';
 import type { RouteDependencies } from './dependencies';
 
 export function registerDiscoveryRoutes(app: Express, { pool }: RouteDependencies) {
+  app.get('/api/place-logos', async (_req, res) => {
+    const { rows } = await pool.query(
+      "SELECT id,name FROM venues WHERE status='approved' AND logo IS NOT NULL ORDER BY lower(name),id",
+    );
+    res.json(rows);
+  });
+  app.get('/api/place-logos/:id', async (req, res) => {
+    const { rows } = await pool.query<{ logo: string }>(
+      "SELECT logo FROM venues WHERE id=$1 AND status='approved' AND logo IS NOT NULL",
+      [req.params.id],
+    );
+    const logo = rows[0]?.logo;
+    if (!logo) return res.sendStatus(404);
+    const [mediaType, encoded] = logo.slice(5).split(';base64,');
+    res.set('Cache-Control', 'no-cache').type(mediaType).send(Buffer.from(encoded, 'base64'));
+  });
   app.get('/api/events', async (req, res) => {
     const filters = ["e.status='approved'", approvedLocationSql, 'e.starts_at>now()'];
     const values: unknown[] = [];

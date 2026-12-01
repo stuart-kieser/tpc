@@ -130,7 +130,8 @@ export function BusinessPortal() {
             const button = form.querySelector('button[type=submit]') as HTMLButtonElement;
             button.disabled = true;
             try {
-              await api(`/business/venues/${editVenue.id}`, 'PATCH', readVenueForm(form));
+              const details = await readVenueForm(form, editVenue.logo);
+              await api(`/business/venues/${editVenue.id}`, 'PATCH', details);
               notify('Venue updated and sent for review.');
               setEditVenue(null);
               await reload();
@@ -163,6 +164,11 @@ export function BusinessPortal() {
             <article className="panel" key={v.id}>
               <Status value={v.status} />
               <h2>{v.name}</h2>
+              {v.logo ? (
+                <img className="venue-logo" src={v.logo} alt={`${v.name} logo`} />
+              ) : (
+                <p className="notice">Add the required logo to complete this venue profile.</p>
+              )}
               <p className="venue-line">
                 <MapPin size={16} />
                 {v.address}, {v.city}

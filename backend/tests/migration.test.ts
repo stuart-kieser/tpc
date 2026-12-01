@@ -121,6 +121,7 @@ it('rolls back business role promotion if venue insertion fails', async () => {
       address: '1 Test Road',
       category: 'Café',
       website: '',
+      logo: 'test logo',
     }),
   ).rejects.toThrow();
   expect((await users.findById(id))?.role).toBe('member');

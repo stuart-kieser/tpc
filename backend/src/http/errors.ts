@@ -25,6 +25,8 @@ export const handleApiError = (
   if (error instanceof HttpError) return res.status(error.status).json({ error: error.message });
   if ((error as { type?: string }).type === 'entity.parse.failed')
     return res.status(400).json({ error: 'Invalid JSON.' });
+  if ((error as { type?: string }).type === 'entity.too.large')
+    return res.status(413).json({ error: 'The upload is too large.' });
   console.error(error);
   return res.status(500).json({ error: 'Something went wrong. Please try again.' });
 };

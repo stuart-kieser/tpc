@@ -70,6 +70,7 @@ export function userRepository(db: Database) {
         address: string;
         category: string;
         website: string;
+        logo: string;
       },
     ) {
       return db.transaction(async (tx) => {
